@@ -127,21 +127,36 @@ class TaskPointBase:
         resp.raise_for_status()
         html = BeautifulSoup(resp.text, "lxml")
 
-        if r := re.search(
-            r"window\.AttachmentSetting *= *(?P<json>.+);",
-            html.head.find("script", type="text/javascript").text,
-        ):
-            self.attachment = json.loads(r.group("json"))
-            self.logger.debug(f"Attachment: {self.attachment}")
-        else:
-            if t := html.select_one("p.blankTips"):
-                if t.text == "章节未开放！":
-                    self.logger.error("章节未开放")
-                    raise ChapterNotOpened
-                else:
-                    raise APIError(t.text)
-            raise APIError
-        self.logger.info("Attachment拉取成功")
+        decoder = json.JSONDecoder()
+        assignment_found = False
+        for script in html.find_all("script", src=False):
+            script_text = script.get_text()
+            for match in re.finditer(r"\bwindow\s*\.\s*AttachmentSetting\s*=\s*(?=\S)", script_text):
+                assignment_found = True
+                try:
+                    attachment, end = decoder.raw_decode(script_text, match.end())
+                except json.JSONDecodeError:
+                    continue
+                remainder = script_text[end:].lstrip()
+                if not isinstance(attachment, dict) or (remainder and not remainder.startswith(";")):
+                    continue
+                self.attachment = attachment
+                self.logger.debug(f"Attachment: {self.attachment}")
+                self.logger.info("Attachment拉取成功")
+                return
+
+        if tip := html.select_one("p.blankTips"):
+            if tip.get_text(strip=True) == "章节未开放！":
+                self.logger.error("章节未开放")
+                raise ChapterNotOpened
+            raise APIError("任务卡片返回了平台提示，未提供可解析的任务详情")
+
+        reason = "任务数据不是预期的 JSON 对象" if assignment_found else "页面缺少任务数据"
+        raise APIError(
+            f"读取任务卡片失败：{reason} "
+            f"（卡片序号 {self.card_index + 1}，HTTP {resp.status_code}，"
+            f"重定向 {len(resp.history)} 次，响应 {len(resp.content)} 字节）"
+        )
 
     def parse_attachment(self) -> bool:
         """解析任务点卡片 Attachment
