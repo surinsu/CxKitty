@@ -1,16 +1,17 @@
 import logging
+from datetime import datetime
+from uuid import uuid4
 
 import config
 
 log_file_name = ""
 
-def set_log_filename(phone: str):
-    """设置日志文件名
-    Args:
-        phone: 当前会话的手机号
-    """
+def start_run_log() -> None:
+    """为本次运行生成不含账号信息的日志文件名。"""
     global log_file_name
-    log_file_name = phone
+    if not log_file_name:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        log_file_name = f"{timestamp}_{uuid4().hex[:8]}"
 
 class Logger:
     """日志记录类
@@ -77,4 +78,4 @@ class Logger:
         self.load_handler()
         self.logger.error(msg, exc_info=exc_info)
 
-__all__ = ["set_log_filename", "Logger"]
+__all__ = ["start_run_log", "Logger"]
